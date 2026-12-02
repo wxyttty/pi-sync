@@ -1,6 +1,6 @@
 {
   "name": "pi-sync",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "WebDAV/S3 multi-profile config sync for Pi — backup/restore models, settings, skills, extensions with cross-system path portability",
   "keywords": [
     "pi-package",
@@ -30,8 +30,9 @@
   },
   "license": "MIT",
   "scripts": {
-    "test": "node scripts/path-test.mjs && node scripts/archive-test.mjs && node scripts/e2e-restore-test.mjs && node scripts/s3-test.mjs && node scripts/zip-test.mjs",
+    "test": "node scripts/path-test.mjs && node scripts/tree-copy-test.mjs && node scripts/archive-test.mjs && node scripts/e2e-restore-test.mjs && node scripts/s3-test.mjs && node scripts/zip-test.mjs",
     "test:path": "node scripts/path-test.mjs",
+    "test:tree": "node scripts/tree-copy-test.mjs",
     "test:archive": "node scripts/archive-test.mjs",
     "test:e2e": "node scripts/e2e-restore-test.mjs",
     "test:s3": "node scripts/s3-test.mjs",

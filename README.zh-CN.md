@@ -348,6 +348,12 @@ pi-sync/
 
 ## 更新日志
 
+### v1.4.2
+
+- **打包时物化符号链接**：复制 skills / extensions 时跟随链接，链接到 agent 目录之外的 skill 以真实文件进入归档。恢复端仍拒绝链接成员；悬空链接与链接环会记入打包摘要
+- **清除 macOS 归档垃圾**：跳过 `.DS_Store`、`._*`、`__MACOSX`；`tar` 为 bsdtar 时加 `--no-xattrs`，Linux 的 GNU tar 不再输出 `Ignoring unknown extended header keyword`
+- 仍报"不是普通文件/目录"的备份是旧版本打的 —— 从源机器重新上传即可
+
 ### v1.4.1
 
 - **恢复端执行白名单授权**：归档中的配置文件只有本机 profile 授权（核心 + 白名单）才会恢复；未授权文件列为"跳过"

@@ -5,6 +5,7 @@ import * as os from "node:os";
 
 import { timestampForBackup, ensureDir, writeJsonAtomic, readJsonSafe } from "../_shared/json-io";
 import { getAgentDir } from "../_shared/agent-dirs";
+import { copyTreeForArchive } from "../_shared/tree-copy";
 import {
   AGENT_CONFIG_FILES,
   CORE_CONFIG_FILES,
@@ -93,10 +94,14 @@ function yieldToUI(): Promise<void> {
 // Default settings file to store user configuration
 const SYNC_CONFIG_PATH = path.join(getAgentDir(), "sync_config.json");
 const TAR_TIMEOUT_MS = 300_000;
+// bsdtar (macOS) stores xattrs as pax headers; GNU tar on Linux then prints
+// "Ignoring unknown extended header keyword" for every file. Detected in
+// ensureTarAvailable().
+let tarStripsXattrs = false;
 const CLOUD_FETCH_TIMEOUT_MS = 120_000;
 
 /** pi-sync version stamped into backup manifests. */
-const PI_SYNC_VERSION = "1.4.1";
+const PI_SYNC_VERSION = "1.4.2";
 
 type SyncBackend = "webdav" | "s3";
 
@@ -388,6 +393,7 @@ export default function (pi: ExtensionAPI) {
         "tar is not available on PATH. Install system tar (Windows 10+ built-in, Git for Windows, or WSL/GNU tar) and retry.",
       );
     }
+    tarStripsXattrs = /bsdtar/i.test(`${version.stdout}${version.stderr}`);
 
     const probeDir = path.join(os.tmpdir(), `pi_sync_tar_probe_${Date.now()}`);
     const probeArc = path.join(os.tmpdir(), `pi_sync_tar_probe_${Date.now()}.tar.gz`);
@@ -678,7 +684,8 @@ export default function (pi: ExtensionAPI) {
         if (!type) continue;
         if (type !== "-" && type !== "d") {
           throw new Error(
-            `Archive member is not a plain file/directory (type "${type}"): ${line.trim().slice(0, 120)}`,
+            `Archive member is not a plain file/directory (type "${type}"): ${line.trim().slice(0, 120)} — ` +
+              "re-upload this backup from the source machine (pi-sync before 1.4.2 packed symlinks as-is).",
           );
         }
       }
@@ -1364,10 +1371,10 @@ export default function (pi: ExtensionAPI) {
         const skillsSrc = path.join(agentDir, "skills");
         if (fs.existsSync(skillsSrc)) {
           const skillsDest = path.join(tempDir, "skills");
-          fs.mkdirSync(skillsDest, { recursive: true });
-          copyRecursiveSync(skillsSrc, skillsDest);
+          const packed = copyTreeForArchive(skillsSrc, skillsDest);
           await yieldToUI();
-          contents.push(`Skills Directory`);
+          contents.push(`Skills Directory (${packed.copied} files)`);
+          contents.push(...packNotes("skills", packed.skipped));
         }
       }
 
@@ -1375,15 +1382,15 @@ export default function (pi: ExtensionAPI) {
         const extSrc = path.join(agentDir, "extensions");
         if (fs.existsSync(extSrc)) {
           const extDest = path.join(tempDir, "extensions");
-          fs.mkdirSync(extDest, { recursive: true });
-          copyRecursiveSync(extSrc, extDest);
+          const packed = copyTreeForArchive(extSrc, extDest);
           await yieldToUI();
 
           const syncInBackup = path.join(extDest, "sync");
           if (fs.existsSync(syncInBackup)) {
             fs.rmSync(syncInBackup, { recursive: true, force: true });
           }
-          contents.push(`Extensions Directory`);
+          contents.push(`Extensions Directory (${packed.copied} files)`);
+          contents.push(...packNotes("extensions", packed.skipped));
         }
       }
 
@@ -1442,7 +1449,9 @@ export default function (pi: ExtensionAPI) {
       );
 
       await yieldToUI();
-      await runTar(["-c", "-z", "-f", tempZipPath, "-C", tempDir, "."]);
+      const createArgs = ["-c", "-z"];
+      if (tarStripsXattrs) createArgs.push("--no-xattrs");
+      await runTar([...createArgs, "-f", tempZipPath, "-C", tempDir, "."]);
       return contents;
     } finally {
       try {
@@ -1451,6 +1460,14 @@ export default function (pi: ExtensionAPI) {
         // ignore
       }
     }
+  }
+
+  /** Pack notes: keep the upload summary short when many entries were skipped. */
+  function packNotes(prefix: string, skipped: string[]): string[] {
+    if (skipped.length === 0) return [];
+    const notes = skipped.slice(0, 5).map((s) => `  Skipped ${prefix}/${s}`);
+    if (skipped.length > 5) notes.push(`  … +${skipped.length - 5} more skipped`);
+    return notes;
   }
 
   /** Copy trees without deep JS recursion (Node fs.cpSync, with iterative fallback). */

@@ -117,7 +117,7 @@ See `docs/sync_config.example.json` for a no-secrets multi-profile template.
 | Config | ON | `models.json`, `settings.json`, `auth.json`, `mcp.json` |
 | Extra config files | OFF (allowlist) | plugin configs in the agent dir root, e.g. `pi-fff.json` — pick files under **Configure Active Profile → Extra config files** |
 | Agent config | ON | `~/.pi/web-search.json`, `<agent-dir>/AGENTS.md`, `<agent-dir>/pi-blackhole/pi-blackhole-config.json` (archive dir `agent-config/`) |
-| Skills | ON | entire `~/.pi/agent/skills` |
+| Skills | ON | entire `~/.pi/agent/skills`; symlinks are followed, so a skill linked from outside the agent dir is packed as real files |
 | Extensions | ON | `~/.pi/agent/extensions` (the sync plugin itself is excluded from the zip) |
 
 `sync_config.json` (cloud credentials) is never packed or restored. `mcp-auth.json` (OAuth grants) is not synced by default either — it is excluded from discovery and can only be added to the allowlist manually, and even then an archive only restores allowlisted files on machines whose profile authorizes them.
@@ -223,6 +223,12 @@ pi-sync/
 ```
 
 ## Changelog
+
+### v1.4.2
+
+- **Symlinks are materialized when packing**: skills / extensions are copied with symlinks followed, so a skill linked from outside the agent dir enters the archive as real files. Restore still rejects link members; dangling links and link cycles are listed in the pack summary
+- **macOS archive junk removed**: `.DS_Store`, `._*`, and `__MACOSX` are skipped; when `tar` is bsdtar, the archive is created with `--no-xattrs`, so GNU tar on Linux stops printing `Ignoring unknown extended header keyword`
+- A backup that still fails with "not a plain file/directory" was packed by an older version — re-upload from the source machine
 
 ### v1.4.1
 
