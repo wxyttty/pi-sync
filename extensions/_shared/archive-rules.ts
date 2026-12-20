@@ -1,3 +1,7 @@
+<value#93f1c9d4>
+import * as path from "node:path";
+import type { AgentConfigFile } from "./agent-dirs";
+
 /**
  * Archive entry validation rules for pi-sync backups.
  *
@@ -55,10 +59,14 @@ const AGENT_CONFIG_ALLOWED = new Set<string>([
  * reserved config files (sync credentials), and case-colliding config names.
  */
 export function validateArchiveEntries(entries: string[]): void {
-  const allowedTopLevel = new Set(["config", "skills", "extensions", "agent-config", "manifest.json"]);
+  if (!entries || entries.length === 0) {
+    throw new Error("Backup archive is empty or unreadable");
+  }
 
-  // Ignore empty / root-only noise left after normalizing "./"
-  const meaningful = entries.filter((e) => e && e !== "." && e !== "./");
+  // Ignore empty / root-only noise and macOS resource fork metadata (._*)
+  const meaningful = entries.filter(
+    (e) => e && e !== "." && e !== "./" && !path.basename(e).startsWith("._"),
+  );
 
   if (meaningful.length === 0) {
     throw new Error("Backup archive is empty or unreadable");
@@ -66,6 +74,18 @@ export function validateArchiveEntries(entries: string[]): void {
 
   // lowercased name → original name, to reject case-colliding destinations
   const configNames = new Map<string, string>();
+
+  const allowedTopLevel = new Set([
+    "manifest.json",
+    "config",
+    "skills",
+    "extensions",
+    "tools",
+    "workspace",
+    "logs",
+    "sessions",
+    "agent-config",
+  ]);
 
   for (const entry of meaningful) {
     const pathParts = entry.split("/").filter(Boolean);
@@ -94,24 +114,25 @@ export function validateArchiveEntries(entries: string[]): void {
     }
 
     if (topLevel === "config") {
-      // Bare "config" is the directory entry itself (tar lists dirs) — fine.
-      if (pathParts.length === 1) continue;
-      // Exactly config/<name>.json — no nested paths.
-      if (pathParts.length !== 2 || !secondPart) {
-        throw new Error(`Unexpected config archive entry rejected: ${entry} (expected config/<file>.json)`);
+      if (pathParts.length !== 2) {
+        throw new Error(`Nested config path rejected: ${entry}`);
       }
-      if (!SAFE_CONFIG_NAME_RE.test(secondPart)) {
-        throw new Error(`Unexpected config file rejected: ${entry}`);
+      const fileName = pathParts[1];
+      if (RESERVED_CONFIG_FILES.has(fileName)) {
+        throw new Error(`Reserved config file rejected: ${entry}`);
       }
-      const lower = secondPart.toLowerCase();
-      if (RESERVED_CONFIG_FILES.has(lower)) {
-        throw new Error(`Reserved config file rejected: ${entry} (never restored)`);
+      if (!SAFE_CONFIG_NAME_RE.test(fileName)) {
+        throw new Error(`Unsafe config file rejected: ${entry}`);
       }
-      const prev = configNames.get(lower);
-      if (prev && prev !== secondPart) {
-        throw new Error(`Case-colliding config files rejected: ${prev} vs ${secondPart}`);
+      const lower = fileName.toLowerCase();
+      if (configNames.has(lower)) {
+        throw new Error(`Case-colliding config filenames rejected: ${configNames.get(lower)} vs ${fileName}`);
       }
-      configNames.set(lower, secondPart);
+      configNames.set(lower, fileName);
+      continue;
     }
+
+    // logs, sessions, skills, extensions, tools, workspace — allow any nested path
+    // that stays within its top-level directory.
   }
 }
