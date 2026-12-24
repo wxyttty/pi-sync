@@ -1,4 +1,3 @@
-<value#93f1c9d4>
 import * as path from "node:path";
 import type { AgentConfigFile } from "./agent-dirs";
 
